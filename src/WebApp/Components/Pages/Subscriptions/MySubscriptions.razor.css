@@ -1,0 +1,97 @@
+.subscriptions-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    padding: 1.5rem 0;
+}
+
+.subscription-card {
+    border: 1px solid #e0e0e0;
+    border-radius: 8px;
+    padding: 1.25rem 1.5rem;
+    background: #fff;
+}
+
+.subscription-head {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.subscription-head h2 {
+    margin: 0;
+    font-size: 1.3rem;
+}
+
+.subscription-state {
+    font-size: .75rem;
+    text-transform: uppercase;
+    letter-spacing: .03em;
+    padding: .2rem .6rem;
+    border-radius: 1rem;
+    background: #eee;
+    color: #333;
+}
+
+.state-active { background: #d6f5e3; color: #0a7d43; }
+.state-on_hold, .state-paused { background: #fff3cd; color: #8a6d00; }
+.state-canceled, .state-expired { background: #f8d7da; color: #842029; }
+
+.subscription-meta {
+    color: #666;
+    margin: .25rem 0 .75rem;
+    font-size: .9rem;
+}
+
+.subscription-usage {
+    background: #f4fbfa;
+    border-left: 3px solid #00a69c;
+    padding: .5rem .75rem;
+    margin: .5rem 0;
+}
+
+.subscription-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    align-items: center;
+    margin-top: .5rem;
+}
+
+.inline-form {
+    display: inline-flex;
+    gap: .25rem;
+    align-items: center;
+    margin: 0;
+}
+
+.inline-form input[type=number] {
+    width: 4rem;
+    padding: .25rem;
+}
+
+.plan-change-preview {
+    margin-top: .75rem;
+    padding: .75rem 1rem;
+    background: #f7f7ff;
+    border: 1px dashed #b9b9e0;
+    border-radius: 6px;
+}
+
+.plan-change-preview p {
+    margin: 0 0 .5rem;
+}
+
+.subscriptions-status {
+    color: #0a7d43;
+    background: #eafaf0;
+    padding: .5rem .75rem;
+    border-radius: 4px;
+}
+
+.subscriptions-error {
+    color: #b00020;
+    background: #fdeaec;
+    padding: .5rem .75rem;
+    border-radius: 4px;
+}

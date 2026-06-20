@@ -10,6 +10,12 @@
                 new ApiResource("orders", "Orders Service"),
                 new ApiResource("basket", "Basket Service"),
                 new ApiResource("webhooks", "Webhooks registration Service"),
+                new ApiResource("subscriptions", "Subscriptions Service")
+                {
+                    // Surface the user's identity claims in the subscriptions access token so the
+                    // service can populate the billing-provider customer record (UC1).
+                    UserClaims = { "name", "last_name", "email", "preferred_username" }
+                },
             };
         }
 
@@ -22,6 +28,7 @@
                 new ApiScope("orders", "Orders Service"),
                 new ApiScope("basket", "Basket Service"),
                 new ApiScope("webhooks", "Webhooks registration Service"),
+                new ApiScope("subscriptions", "Subscriptions Service"),
             };
         }
 
@@ -104,7 +111,8 @@
                         "orders",
                         "basket",
                         "webshoppingagg",
-                        "webhooks"
+                        "webhooks",
+                        "subscriptions"
                     },
                     AccessTokenLifetime = 60*60*2, // 2 hours
                     IdentityTokenLifetime= 60*60*2 // 2 hours

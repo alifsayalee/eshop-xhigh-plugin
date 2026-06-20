@@ -1,0 +1,248 @@
+@page "/user/subscriptions"
+@attribute [Authorize]
+@attribute [StreamRendering]
+@inject SubscriptionsService Subscriptions
+
+<PageTitle>My subscriptions | AdventureWorks</PageTitle>
+<SectionContent SectionName="page-header-title">My subscriptions</SectionContent>
+
+@if (status is not null)
+{
+    <p class="subscriptions-status">@status</p>
+}
+@if (error is not null)
+{
+    <p class="subscriptions-error">@error</p>
+}
+
+@if (subscriptions is null)
+{
+    <p>Loading...</p>
+}
+else if (subscriptions.Length == 0)
+{
+    <p>You have no subscriptions yet. <a href="/plans">Browse plans</a>.</p>
+}
+else
+{
+    <div class="subscriptions-list">
+        @foreach (var s in subscriptions)
+        {
+            var other = OtherHandle(s.PlanHandle);
+            var otherName = OtherName(s.PlanHandle);
+            var usage = usageBySubscription.GetValueOrDefault(s.Id);
+            <div class="subscription-card">
+                <div class="subscription-head">
+                    <h2>@s.PlanName</h2>
+                    <span class="subscription-state state-@s.State">@s.State</span>
+                </div>
+                <p class="subscription-meta">
+                    $@FormatMoney(s.PriceInCents) / @s.IntervalUnit
+                    · MRR $@FormatMoney(s.MrrInCents)
+                    · next billing @(s.NextBillingDate?.ToString("yyyy-MM-dd") ?? "—")
+                    · #@s.Id
+                </p>
+
+                @if (usage is not null)
+                {
+                    <p class="subscription-usage">
+                        Usage this period: <strong>@usage.PeriodToDateUnits</strong> @usage.ComponentHandle units
+                        (≈ $@FormatMoney(usage.EstimatedPeriodChargeInCents) on next invoice)
+                    </p>
+                }
+
+                <div class="subscription-actions">
+                    @* UC2 — report usage *@
+                    <EditForm class="inline-form" FormName="@($"usage-{s.Id}")" Model="UsageInput" OnValidSubmit="ReportUsageAsync" Enhance>
+                        <input type="hidden" name="UsageInput.SubscriptionId" value="@s.Id" />
+                        <input type="number" step="1" min="1" name="UsageInput.Quantity" value="10" aria-label="quantity" />
+                        <button class="button button-secondary" type="submit">Report usage</button>
+                    </EditForm>
+
+                    @* UC3 — preview a plan change to the other plan (now, with proration) *@
+                    <EditForm class="inline-form" FormName="@($"preview-{s.Id}")" Model="PreviewInput" OnValidSubmit="PreviewAsync" Enhance>
+                        <input type="hidden" name="PreviewInput.SubscriptionId" value="@s.Id" />
+                        <input type="hidden" name="PreviewInput.TargetPlanHandle" value="@other" />
+                        <button class="button button-secondary" type="submit">Preview switch to @otherName</button>
+                    </EditForm>
+
+                    @* UC3 — switch now with proration (always rendered so the form exists on its own postback) *@
+                    <EditForm class="inline-form" FormName="@($"change-{s.Id}")" Model="ConfirmInput" OnValidSubmit="ConfirmChangeAsync" Enhance>
+                        <input type="hidden" name="ConfirmInput.SubscriptionId" value="@s.Id" />
+                        <input type="hidden" name="ConfirmInput.TargetPlanHandle" value="@other" />
+                        @if (preview is not null && preview.SubscriptionId == s.Id)
+                        {
+                            <input type="hidden" name="ConfirmInput.ExpectedProrationInCents" value="@preview.PaymentDueInCents" />
+                        }
+                        <button class="button button-primary" type="submit">Switch to @otherName now</button>
+                    </EditForm>
+
+                    @* UC3 — switch at renewal (no proration) *@
+                    <EditForm class="inline-form" FormName="@($"renew-{s.Id}")" Model="RenewInput" OnValidSubmit="RenewChangeAsync" Enhance>
+                        <input type="hidden" name="RenewInput.SubscriptionId" value="@s.Id" />
+                        <input type="hidden" name="RenewInput.TargetPlanHandle" value="@other" />
+                        <button class="button button-secondary" type="submit">Switch to @otherName at renewal</button>
+                    </EditForm>
+
+                    @* UC4 — lifecycle actions valid for the current state *@
+                    @foreach (var a in LifecycleActionsFor(s.State))
+                    {
+                        <EditForm class="inline-form" FormName="@($"life-{s.Id}-{a.Key}")" Model="LifecycleInput" OnValidSubmit="LifecycleAsync" Enhance>
+                            <input type="hidden" name="LifecycleInput.SubscriptionId" value="@s.Id" />
+                            <input type="hidden" name="LifecycleInput.Action" value="@a.Action" />
+                            <input type="hidden" name="LifecycleInput.EndOfPeriod" value="@(a.EndOfPeriod ? "true" : "false")" />
+                            <button class="button button-secondary" type="submit">@a.Label</button>
+                        </EditForm>
+                    }
+                </div>
+
+                @* UC3 — proration preview (shown after Preview for this subscription); confirm via "Switch now" above *@
+                @if (preview is not null && preview.SubscriptionId == s.Id)
+                {
+                    <div class="plan-change-preview">
+                        <p>
+                            Switch to <strong>@preview.TargetPlanHandle</strong> now:
+                            pay <strong>$@FormatMoney(preview.PaymentDueInCents)</strong>
+                            (charge $@FormatMoney(preview.ChargeInCents), credit $@FormatMoney(preview.CreditAppliedInCents)).
+                            Click <strong>“Switch to @OtherName(s.PlanHandle) now”</strong> to confirm this amount.
+                        </p>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private SubscriptionDto[]? subscriptions;
+    private readonly Dictionary<long, UsageDto> usageBySubscription = [];
+    private PlanChangePreviewDto? preview;
+    private string? status;
+    private string? error;
+
+    [SupplyParameterFromForm] private UsageModel UsageInput { get; set; } = default!;
+    [SupplyParameterFromForm] private PlanTargetModel PreviewInput { get; set; } = default!;
+    [SupplyParameterFromForm] private PlanTargetModel RenewInput { get; set; } = default!;
+    [SupplyParameterFromForm] private ConfirmModel ConfirmInput { get; set; } = default!;
+    [SupplyParameterFromForm] private LifecycleModel LifecycleInput { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        UsageInput ??= new();
+        PreviewInput ??= new();
+        RenewInput ??= new();
+        ConfirmInput ??= new();
+        LifecycleInput ??= new();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            subscriptions = await Subscriptions.GetMySubscriptionsAsync();
+            usageBySubscription.Clear();
+            foreach (var s in subscriptions)
+            {
+                try
+                {
+                    var usage = await Subscriptions.GetUsageAsync(s.Id);
+                    if (usage is not null)
+                    {
+                        usageBySubscription[s.Id] = usage;
+                    }
+                }
+                catch (SubscriptionsApiException)
+                {
+                    // Usage unavailable for this subscription; skip the panel.
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            subscriptions ??= [];
+        }
+    }
+
+    private async Task ReportUsageAsync()
+    {
+        try
+        {
+            var key = $"webui-{UsageInput.SubscriptionId}-{DateTime.UtcNow.Ticks}";
+            var result = await Subscriptions.ReportUsageAsync(UsageInput.SubscriptionId, UsageInput.Quantity, "Reported from storefront", key);
+            status = $"Recorded {UsageInput.Quantity} units; period-to-date is now {result?.PeriodToDateUnits}.";
+        }
+        catch (Exception ex) { error = ex.Message; }
+        await LoadAsync();
+    }
+
+    private async Task PreviewAsync()
+    {
+        try
+        {
+            preview = await Subscriptions.PreviewPlanChangeAsync(PreviewInput.SubscriptionId, PreviewInput.TargetPlanHandle, atRenewal: false);
+            status = "Review the prorated amount below, then confirm.";
+        }
+        catch (Exception ex) { error = ex.Message; }
+        await LoadAsync();
+    }
+
+    private async Task ConfirmChangeAsync()
+    {
+        try
+        {
+            var result = await Subscriptions.CommitPlanChangeAsync(ConfirmInput.SubscriptionId, ConfirmInput.TargetPlanHandle, atRenewal: false, ConfirmInput.ExpectedProrationInCents);
+            status = $"Switched to {result?.NewPlanHandle}; charged ${FormatMoney(result?.ProrationInCents ?? 0)} now.";
+            preview = null;
+        }
+        catch (Exception ex) { error = ex.Message; }
+        await LoadAsync();
+    }
+
+    private async Task RenewChangeAsync()
+    {
+        try
+        {
+            var result = await Subscriptions.CommitPlanChangeAsync(RenewInput.SubscriptionId, RenewInput.TargetPlanHandle, atRenewal: true, expectedProrationInCents: null);
+            status = $"Scheduled switch to {result?.NewPlanHandle} at next renewal ({result?.EffectiveDate?.ToString("yyyy-MM-dd")}).";
+        }
+        catch (Exception ex) { error = ex.Message; }
+        await LoadAsync();
+    }
+
+    private async Task LifecycleAsync()
+    {
+        try
+        {
+            var result = await Subscriptions.LifecycleAsync(LifecycleInput.SubscriptionId, LifecycleInput.Action, LifecycleInput.EndOfPeriod, "Changed from storefront");
+            status = result is null
+                ? $"{LifecycleInput.Action} applied."
+                : result.ScheduledAtPeriodEnd
+                    ? $"Cancellation scheduled for {result.EffectiveDate?.ToString("yyyy-MM-dd")} (still {result.NewState} until then)."
+                    : $"{result.Action}: {result.PreviousState} → {result.NewState}.";
+        }
+        catch (Exception ex) { error = ex.Message; }
+        await LoadAsync();
+    }
+
+    private static IEnumerable<(string Key, string Action, bool EndOfPeriod, string Label)> LifecycleActionsFor(string state) => state switch
+    {
+        "active" or "assessing" or "trialing" =>
+            [("pause", "pause", false, "Pause"), ("cancel-eop", "cancel", true, "Cancel at period end"), ("cancel-now", "cancel", false, "Cancel now")],
+        "on_hold" or "paused" =>
+            [("resume", "resume", false, "Resume"), ("cancel-now", "cancel", false, "Cancel now")],
+        "canceled" or "expired" =>
+            [("reactivate", "reactivate", false, "Reactivate")],
+        _ => [("cancel-now", "cancel", false, "Cancel now")],
+    };
+
+    private static string OtherHandle(string handle) => handle == "eshop-pro" ? "basic-plan" : "eshop-pro";
+    private static string OtherName(string handle) => handle == "eshop-pro" ? "Basic Plan" : "Pro Plan";
+    private static string FormatMoney(long cents) => (cents / 100m).ToString("0.00");
+
+    public sealed class UsageModel { public long SubscriptionId { get; set; } public decimal Quantity { get; set; } = 10; }
+    public sealed class PlanTargetModel { public long SubscriptionId { get; set; } public string TargetPlanHandle { get; set; } = string.Empty; }
+    public sealed class ConfirmModel { public long SubscriptionId { get; set; } public string TargetPlanHandle { get; set; } = string.Empty; public long? ExpectedProrationInCents { get; set; } }
+    public sealed class LifecycleModel { public long SubscriptionId { get; set; } public string Action { get; set; } = string.Empty; public bool EndOfPeriod { get; set; } }
+}

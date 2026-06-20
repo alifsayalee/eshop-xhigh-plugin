@@ -1,0 +1,96 @@
+@page "/plans"
+@using Microsoft.AspNetCore.Components.Authorization
+@inject SubscriptionsService Subscriptions
+@inject NavigationManager Nav
+@attribute [StreamRendering]
+
+<PageTitle>Plans | AdventureWorks</PageTitle>
+<SectionContent SectionName="page-header-title">Subscription plans</SectionContent>
+<SectionContent SectionName="page-header-subtitle">Subscribe to a recurring plan and manage it from your account.</SectionContent>
+
+@if (error is not null)
+{
+    <p class="subscriptions-error">@error</p>
+}
+
+@if (plans is null)
+{
+    <p>Loading...</p>
+}
+else if (plans.Length == 0)
+{
+    <p>No plans are available right now.</p>
+}
+else
+{
+    <div class="plans-grid">
+        @foreach (var plan in plans)
+        {
+            <div class="plan-card">
+                <h2>@plan.Name</h2>
+                <p class="plan-price">$@FormatMoney(plan.PriceInCents) <span>/ @plan.IntervalUnit</span></p>
+                @if (!string.IsNullOrWhiteSpace(plan.Description))
+                {
+                    <p class="plan-desc">@plan.Description</p>
+                }
+                <AuthorizeView Context="auth">
+                    <Authorized>
+                        <EditForm FormName="@($"subscribe-{plan.Handle}")" Model="SubscribeInput" OnValidSubmit="SubscribeAsync" Enhance>
+                            <input type="hidden" name="SubscribeInput.PlanHandle" value="@plan.Handle" />
+                            <button class="button button-primary" type="submit">Subscribe</button>
+                        </EditForm>
+                    </Authorized>
+                    <NotAuthorized>
+                        <a class="button button-secondary" href="@Pages.User.LogIn.Url(Nav)">Sign in to subscribe</a>
+                    </NotAuthorized>
+                </AuthorizeView>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private PlanDto[]? plans;
+    private string? error;
+
+    [SupplyParameterFromForm]
+    private SubscribeModel SubscribeInput { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        SubscribeInput ??= new();
+        try
+        {
+            plans = await Subscriptions.GetPlansAsync();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            plans = [];
+        }
+    }
+
+    private async Task SubscribeAsync()
+    {
+        try
+        {
+            await Subscriptions.SubscribeAsync(SubscribeInput.PlanHandle);
+        }
+        catch (SubscriptionsApiException ex)
+        {
+            error = ex.Message;
+            return;
+        }
+
+        // NavigateTo throws a NavigationException by design in SSR to perform the redirect —
+        // it must propagate (not be caught), so it lives outside the try/catch above.
+        Nav.NavigateTo("/user/subscriptions");
+    }
+
+    private static string FormatMoney(long cents) => (cents / 100m).ToString("0.00");
+
+    public sealed class SubscribeModel
+    {
+        public string PlanHandle { get; set; } = string.Empty;
+    }
+}
